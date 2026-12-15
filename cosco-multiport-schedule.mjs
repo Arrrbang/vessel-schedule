@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const sourceId = '4370b101-91ce-8061-a24f-000bbcc2ec70';
 const searchUrl = 'https://elines.coscoshipping.com/ebusiness/sailingSchedule/searchByCity';
@@ -14,7 +14,16 @@ const fileFormats = {
 const fileOnly = process.argv.includes('--download-only');
 const checkNotion = process.argv.includes('--check-notion');
 const origin = 'BUSAN';
-const destination = 'ALEXANDRIA';
+const routes = {
+  koper: { name: 'KOPER', queries: ['Koper, , ,Slovenia', 'Koper'], option: 'Koper, , ,Slovenia', direct: true },
+  alexandria: { name: 'ALEXANDRIA', queries: ['Alexandria, ,Al Iskandariyah,Egypt', 'Alexandria'], option: 'Alexandria, ,Al Iskandariyah,Egypt' },
+  ostrava: { name: 'OSTRAVA', queries: ['Ostrava'], option: /^Ostrava(?:\s|,)[^]*,\s*(?:Czech Republic|Czechia)$/i },
+  sydney: { name: 'SYDNEY', queries: ['Sydney'], option: /^Sydney(?:\s|,)[^]*,\s*Australia$/i },
+  praha: { name: 'PRAHA', queries: ['Praha', 'Prague'], option: /^(?:Praha|Prague)(?:\s|,)[^]*,\s*(?:Czech Republic|Czechia)$/i },
+};
+const route = routes[process.env.COSCO_DESTINATION];
+const destination = route?.name;
+const originLabel = 'Busan, ,Busan,South Korea';
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date());
 const propertyTypes = {
   제목: 'title', 조회일: 'date', 선사: 'select',
@@ -46,25 +55,24 @@ async function downloadSchedule() {
     const input = (setting, placeholderPattern) => process.env[setting]
       ? page.locator(process.env[setting])
       : page.getByPlaceholder(placeholderPattern);
-    const city = async (field, name, optionText, setting) => {
-      const option = process.env[setting]
-        ? page.locator(process.env[setting])
-        : page.getByText(optionText, { exact: true });
-
+    const city = async (field, queries, label) => {
+      const option = typeof label === 'string'
+        ? page.getByText(label, { exact: true })
+        : page.getByText(label);
       await field.click();
-      await field.pressSequentially(optionText);
-      try {
-        await option.waitFor({ state: 'attached', timeout: 5_000 });
-      } catch (error) {
-        if (error.name !== 'TimeoutError') throw error;
-        // COSCO may return suggestions only for the short city name.
+      for (const [index, query] of queries.entries()) {
         await field.fill('');
-        await field.pressSequentially(name);
-        await option.waitFor({ state: 'attached' });
+        await field.pressSequentially(query);
+        try {
+          await option.waitFor({ state: 'attached', timeout: index === queries.length - 1 ? 15_000 : 5_000 });
+        } catch (error) {
+          if (error.name !== 'TimeoutError' || index === queries.length - 1) throw error;
+          continue;
+        }
+        if (!await option.isVisible()) await field.click();
+        await option.click();
+        return;
       }
-
-      if (!await option.isVisible()) await field.click();
-      await option.click();
     };
     const modal = page.locator('.ivu-modal-wrap:visible');
     const reject = page.getByRole('button', { name: 'Reject All', exact: true }).filter({ visible: true });
@@ -104,9 +112,9 @@ async function downloadSchedule() {
     if (await busy.isVisible()) throw new Error('COSCO 응답: The website is busy now, please try later.');
 
     console.log('COSCO 부산 자동완성 선택');
-    await city(from, 'Busan', 'Busan, ,Busan,South Korea', 'COSCO_ORIGIN_OPTION');
-    console.log('COSCO 알렉산드리아 자동완성 선택');
-    await city(input('COSCO_DESTINATION_INPUT', /Place of Destination|Destination City|Arrival City|^To$/i), 'Alexandria', 'Alexandria, ,Al Iskandariyah,Egypt', 'COSCO_DESTINATION_OPTION');
+    await city(from, [originLabel, 'Busan'], originLabel);
+    console.log(`COSCO 도착지 선택: ${destination}`);
+    await city(input('COSCO_DESTINATION_INPUT', /Place of Destination|Destination City|Arrival City|^To$/i), route.queries, route.option);
     const currentPeriod = page.locator('.ivu-select-selected-value:visible');
     await currentPeriod.filter({ hasText: /^\s*Four Weeks\s*$/ }).click();
     await page.locator('li.ivu-select-item:visible').filter({ hasText: /^\s*Three Months\s*$/ }).click();
@@ -119,8 +127,21 @@ async function downloadSchedule() {
     console.log('COSCO 항로 조회');
     await search.click();
     await page.getByText(/Shortest Transit Time:/i).waitFor({ state: 'visible', timeout: 45_000 });
-    await page.locator('.filter-cascader .filterCascad').filter({ hasText: /^\s*All\s*$/i }).waitFor({ state: 'visible' });
-    console.log('COSCO Transportation path: All');
+    const transportationPath = page.locator('.filter-cascader');
+    if (route.direct) {
+      await transportationPath.locator('.ivu-cascader-rel').click();
+      await transportationPath.locator('.ivu-cascader-menu-item').filter({ hasText: /^\s*Direct\s*$/i }).click();
+      await transportationPath.locator('.filterCascad').filter({ hasText: /^\s*Direct\s*$/i }).waitFor({ state: 'visible' });
+
+      const directRows = page.getByRole('row').filter({ hasText: /Transit\s*\d+\s*Days?\s*Direct/i });
+      await directRows.first().waitFor({ state: 'visible' });
+      const transshipmentRows = page.getByRole('row').filter({ hasText: /Transit\s*\d+\s*Days?\s*\d+\s*T\/S/i });
+      await transshipmentRows.first().waitFor({ state: 'hidden' });
+      console.log(`COSCO Transportation path: Direct (${await directRows.count()}건)`);
+    } else {
+      await transportationPath.locator('.filterCascad').filter({ hasText: /^\s*All\s*$/i }).waitFor({ state: 'visible' });
+      console.log('COSCO Transportation path: All');
+    }
 
     const exportButton = page.locator(process.env.COSCO_EXPORT_BUTTON || '.ivu-icon-ios-download-outline');
     await exportButton.waitFor({ state: 'visible', timeout: 45_000 });
@@ -136,7 +157,8 @@ async function downloadSchedule() {
     if (!bytes.subarray(0, signature.length / 2).equals(Buffer.from(signature, 'hex'))) {
       throw new Error(`다운로드된 파일의 내용이 .${extension} 형식과 일치하지 않습니다.`);
     }
-    return { bytes, extension };
+    const filename = `COSCO_${origin}_${destination}${route.direct ? '_DIRECT' : ''}_${day}.${extension}`;
+    return { bytes, extension, filename };
   } catch (error) {
     if (page && !page.isClosed()) {
       const dialogs = await page.locator('.ivu-modal-wrap:visible').allTextContents().catch(() => []);
@@ -150,15 +172,14 @@ async function downloadSchedule() {
   }
 }
 
-async function attachSchedule({ bytes, extension }) {
-  const title = `${day} | COSCO | ${origin} → ${destination}`;
+async function attachSchedule({ bytes, extension, filename }) {
+  const title = `${day} | COSCO | ${origin} → ${destination}${route.direct ? ' | DIRECT' : ''}`;
   const existing = await notion(`/data_sources/${sourceId}/query`, 'POST', {
     page_size: 2,
     filter: { property: '제목', title: { equals: title } },
   });
   if (existing.results.length > 1 || existing.has_more) throw new Error('같은 제목의 노션 행이 두 개 이상입니다.');
   if (bytes.length > 20 * 1024 * 1024) throw new Error('파일이 Notion 단일 업로드 한도를 초과합니다.');
-  const filename = `COSCO_${origin}_${destination}_${day}.${extension}`;
   const { contentType } = fileFormats[extension];
 
   const upload = await notion('/file_uploads', 'POST', { filename, content_type: contentType });
@@ -186,6 +207,7 @@ async function attachSchedule({ bytes, extension }) {
 }
 
 async function main() {
+  if (!checkNotion && !route) throw new Error('COSCO_DESTINATION을 확인하세요.');
   if (!fileOnly) {
     if (!token) throw new Error('GitHub Actions secret NOTION_TOKEN을 설정하세요.');
     const source = await notion(`/data_sources/${sourceId}`);
@@ -197,7 +219,12 @@ async function main() {
   }
   const schedule = await downloadSchedule();
   console.log(`COSCO 원본 다운로드 확인: .${schedule.extension}, ${schedule.bytes.length} bytes`);
-  if (!fileOnly) await attachSchedule(schedule);
+  if (fileOnly) {
+    await mkdir('cosco-downloads', { recursive: true });
+    await writeFile(`cosco-downloads/${schedule.filename}`, schedule.bytes);
+    return;
+  }
+  await attachSchedule(schedule);
 }
 
 main().catch(error => {

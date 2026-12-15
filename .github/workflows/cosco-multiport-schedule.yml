@@ -1,4 +1,4 @@
-name: COSCO 부산 → 코페르 직항
+name: COSCO 부산 → 5개 도착지
 on:
   workflow_dispatch:
     inputs:
@@ -15,12 +15,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: cosco-busan-koper-direct
+  group: cosco-busan-combined
   cancel-in-progress: false
 
 jobs:
   collect:
-    if: github.event_name == 'workflow_dispatch' || vars.COSCO_KOPER_SCHEDULE_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' || vars.COSCO_MULTIPORT_SCHEDULE_ENABLED == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        destination: [koper, alexandria, ostrava, sydney, praha]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -35,19 +40,20 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run COSCO schedule
         env:
+          COSCO_DESTINATION: ${{ matrix.destination }}
           MODE: ${{ inputs.mode || 'full' }}
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
-          COSCO_URL: ${{ vars.COSCO_KOPER_URL }}
-          COSCO_ORIGIN_INPUT: ${{ vars.COSCO_KOPER_ORIGIN_INPUT }}
-          COSCO_DESTINATION_INPUT: ${{ vars.COSCO_KOPER_DESTINATION_INPUT }}
-          COSCO_ORIGIN_OPTION: ${{ vars.COSCO_KOPER_ORIGIN_OPTION }}
-          COSCO_DESTINATION_OPTION: ${{ vars.COSCO_KOPER_DESTINATION_OPTION }}
-          COSCO_SEARCH_BUTTON: ${{ vars.COSCO_KOPER_SEARCH_BUTTON }}
-          COSCO_EXPORT_BUTTON: ${{ vars.COSCO_KOPER_EXPORT_BUTTON }}
         run: |
           case "$MODE" in
-            check-notion) node cosco-koper-schedule.mjs --check-notion ;;
-            download-only) node cosco-koper-schedule.mjs --download-only ;;
-            full) node cosco-koper-schedule.mjs ;;
+            check-notion) node cosco-multiport-schedule.mjs --check-notion ;;
+            download-only) node cosco-multiport-schedule.mjs --download-only ;;
+            full) node cosco-multiport-schedule.mjs ;;
             *) exit 2 ;;
           esac
+      - name: Save downloaded schedule
+        if: inputs.mode == 'download-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosco-busan-${{ matrix.destination }}
+          path: cosco-downloads/
+          if-no-files-found: error
