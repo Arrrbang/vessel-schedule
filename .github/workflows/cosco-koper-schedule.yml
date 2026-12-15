@@ -1,0 +1,53 @@
+name: COSCO 부산 → 코페르 직항
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 실행 모드
+        type: choice
+        options: [download-only, check-notion, full]
+        default: download-only
+  schedule:
+    - cron: '20 9 * * *'
+      timezone: Asia/Seoul
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cosco-busan-koper-direct
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.event_name == 'workflow_dispatch' || vars.COSCO_KOPER_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium
+        if: inputs.mode != 'check-notion'
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Run COSCO schedule
+        env:
+          MODE: ${{ inputs.mode || 'full' }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          COSCO_URL: ${{ vars.COSCO_KOPER_URL }}
+          COSCO_ORIGIN_INPUT: ${{ vars.COSCO_KOPER_ORIGIN_INPUT }}
+          COSCO_DESTINATION_INPUT: ${{ vars.COSCO_KOPER_DESTINATION_INPUT }}
+          COSCO_ORIGIN_OPTION: ${{ vars.COSCO_KOPER_ORIGIN_OPTION }}
+          COSCO_DESTINATION_OPTION: ${{ vars.COSCO_KOPER_DESTINATION_OPTION }}
+          COSCO_SEARCH_BUTTON: ${{ vars.COSCO_KOPER_SEARCH_BUTTON }}
+          COSCO_EXPORT_BUTTON: ${{ vars.COSCO_KOPER_EXPORT_BUTTON }}
+        run: |
+          case "$MODE" in
+            check-notion) node cosco-koper-schedule.mjs --check-notion ;;
+            download-only) node cosco-koper-schedule.mjs --download-only ;;
+            full) node cosco-koper-schedule.mjs ;;
+            *) exit 2 ;;
+          esac
