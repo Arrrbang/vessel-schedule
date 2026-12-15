@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const sourceId = '4370b101-91ce-8061-a24f-000bbcc2ec70';
-const searchUrl = 'https://moc.oocl.com/nj_prs_wss/#/sailing_schedules/search?PREFER_LANGUAGE=en-US&originId=461802935876887&destinationId=461798104035322';
+const searchUrl = 'https://moc.oocl.com/nj_prs_wss/#/sailing_schedules/search?PREFER_LANGUAGE=en-US';
 const token = process.env.NOTION_TOKEN;
 const fileFormats = {
   xlsx: {
@@ -44,13 +44,16 @@ async function downloadSchedule() {
     const page = await browser.newPage({ acceptDownloads: true, timezoneId: 'Asia/Seoul' });
     page.setDefaultTimeout(30_000);
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.getByText('Gdansk', { exact: true }).first().waitFor({ state: 'visible' });
-    if (city === 'Koper') {
-      await page.getByRole('link', { name: '', exact: true }).click();
-      await page.locator('input[name="destination"]').fill('Koper');
-      await page.getByRole('option', { name: 'Koper, Slovenia CY/Door', exact: true }).click();
-      await page.getByRole('button', { name: 'Search', exact: true }).click();
-    }
+    await page.locator('input[name="origin"]').fill('Busan');
+    await page.getByRole('option', { name: 'Busan, South Korea CY/Door', exact: true }).click();
+
+    const port = city === 'Gdansk'
+      ? { query: 'Gdan', label: 'Gdansk, Pomorskie, Poland CY/Door' }
+      : { query: 'Koper', label: 'Koper, Slovenia CY/Door' };
+    await page.locator('input[name="destination"]').fill(port.query);
+    await page.getByRole('option', { name: port.label, exact: true }).click();
+    console.log(`OOCL 조회: Busan → ${port.label}`);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
 
     await page.getByText(city, { exact: true }).first().waitFor({ state: 'visible', timeout: 60_000 });
     await page.getByText('Busan', { exact: true }).first().waitFor({ state: 'visible' });
