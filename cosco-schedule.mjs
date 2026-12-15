@@ -31,8 +31,9 @@ async function notion(path, method = 'GET', data) {
 async function downloadSchedule() {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
+  let page;
   try {
-    const page = await browser.newPage({ acceptDownloads: true });
+    page = await browser.newPage({ acceptDownloads: true });
     page.setDefaultTimeout(15_000);
     const input = (setting, placeholderPattern) => process.env[setting]
       ? page.locator(process.env[setting])
@@ -56,11 +57,32 @@ async function downloadSchedule() {
       if (!await option.isVisible()) await field.click();
       await option.click();
     };
-    const reject = page.getByRole('button', { name: 'Reject All', exact: true });
+    const modal = page.locator('.ivu-modal-wrap:visible');
+    const reject = page.getByRole('button', { name: 'Reject All', exact: true }).filter({ visible: true });
+    const cookieConfirmation = modal.filter({ hasText: /Rejecting all cookie selections/i });
     await page.goto(process.env.COSCO_URL || searchUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 });
-    if (await reject.count() && await reject.first().isVisible()) {
+    const cookieShown = await reject.first().waitFor({ state: 'visible', timeout: 4_000 }).then(
+      () => true,
+      error => {
+        if (error.name !== 'TimeoutError') throw error;
+        return false;
+      },
+    );
+    if (cookieShown) {
+      console.log('COSCO 쿠키 배너 처리');
       await reject.first().click();
-      if (await reject.count() && await reject.first().isVisible()) await reject.first().click();
+      const confirmationShown = await cookieConfirmation.waitFor({ state: 'visible', timeout: 4_000 }).then(
+        () => true,
+        error => {
+          if (error.name !== 'TimeoutError') throw error;
+          return false;
+        },
+      );
+      if (confirmationShown) {
+        await cookieConfirmation.getByRole('button', { name: 'Reject All', exact: true }).click();
+        await cookieConfirmation.waitFor({ state: 'hidden' });
+      }
+      await reject.first().waitFor({ state: 'hidden' });
     }
 
     const busy = page.getByText(/The website is busy now/i);
@@ -72,15 +94,19 @@ async function downloadSchedule() {
     }
     if (await busy.isVisible()) throw new Error('COSCO 응답: The website is busy now, please try later.');
 
+    console.log('COSCO 부산 자동완성 선택');
     await city(from, 'Busan', 'Busan, ,Busan,South Korea', 'COSCO_ORIGIN_OPTION');
+    console.log('COSCO 함부르크 자동완성 선택');
     await city(input('COSCO_DESTINATION_INPUT', /Place of Destination|Destination City|Arrival City|^To$/i), 'Hamburg', 'Hamburg, ,Hamburg,Germany', 'COSCO_DESTINATION_OPTION');
     const search = process.env.COSCO_SEARCH_BUTTON
       ? page.locator(process.env.COSCO_SEARCH_BUTTON)
       : page.getByRole('button', { name: /^(Search|Query)$/i });
+    console.log('COSCO 항로 조회');
     await search.click();
     await page.getByText(/Shortest Transit Time:/i).waitFor({ state: 'visible', timeout: 45_000 });
     const exportButton = page.locator(process.env.COSCO_EXPORT_BUTTON || '.ivu-icon-ios-download-outline');
     await exportButton.waitFor({ state: 'visible', timeout: 45_000 });
+    console.log('COSCO 결과 표시 완료. 다운로드 아이콘 클릭');
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 45_000 }),
       exportButton.click(),
@@ -93,6 +119,14 @@ async function downloadSchedule() {
       throw new Error('다운로드된 파일의 형식이 Excel과 일치하지 않습니다.');
     }
     return { bytes, extension };
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      const dialogs = await page.locator('.ivu-modal-wrap:visible').allTextContents().catch(() => []);
+      for (const dialog of dialogs) {
+        console.error(`COSCO 팝업: ${dialog.replace(/\s+/g, ' ').trim().slice(0, 500)}`);
+      }
+    }
+    throw error;
   } finally {
     await browser.close();
   }
