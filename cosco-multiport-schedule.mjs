@@ -17,9 +17,9 @@ const origin = 'BUSAN';
 const routes = {
   koper: { name: 'KOPER', queries: ['Koper, , ,Slovenia', 'Koper'], option: 'Koper, , ,Slovenia', direct: true },
   alexandria: { name: 'ALEXANDRIA', queries: ['Alexandria, ,Al Iskandariyah,Egypt', 'Alexandria'], option: 'Alexandria, ,Al Iskandariyah,Egypt' },
-  ostrava: { name: 'OSTRAVA', queries: ['Ostrava'], option: /^Ostrava(?:\s|,)[^]*,\s*(?:Czech Republic|Czechia)$/i },
-  sydney: { name: 'SYDNEY', queries: ['Sydney'], option: /^Sydney(?:\s|,)[^]*,\s*Australia$/i },
-  praha: { name: 'PRAHA', queries: ['Praha', 'Prague'], option: /^(?:Praha|Prague)(?:\s|,)[^]*,\s*(?:Czech Republic|Czechia)$/i },
+  ostrava: { name: 'OSTRAVA', queries: ['Ostrava'], option: 'Ostrava, ,Severomoravsky,Czech Republic' },
+  sydney: { name: 'SYDNEY', queries: ['Sydney'], option: 'Sydney, ,New South Wales,Australia' },
+  praha: { name: 'PRAHA', queries: ['Praha'], option: 'Praha, ,Praha,Czech Republic' },
 };
 const route = routes[process.env.COSCO_DESTINATION];
 const destination = route?.name;
@@ -95,17 +95,22 @@ async function downloadSchedule() {
       ? page.locator(process.env[setting])
       : page.getByPlaceholder(placeholderPattern);
     const city = async (field, queries, label) => {
-      const option = typeof label === 'string'
-        ? page.getByText(label, { exact: true })
-        : page.getByText(label);
+      const dropdown = field.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ivu-select ")][1]');
+      const options = dropdown.locator('.ivu-select-dropdown-list .ivu-select-item');
+      const option = options.and(page.getByText(label, { exact: true }));
       await field.click();
       for (const [index, query] of queries.entries()) {
         await field.fill('');
-        await field.pressSequentially(query);
+        if (query === 'Sydney') await field.fill(query);
+        else await field.pressSequentially(query);
         try {
           await option.waitFor({ state: 'attached', timeout: index === queries.length - 1 ? 15_000 : 5_000 });
         } catch (error) {
-          if (error.name !== 'TimeoutError' || index === queries.length - 1) throw error;
+          if (error.name !== 'TimeoutError') throw error;
+          if (index === queries.length - 1) {
+            const candidates = (await options.allTextContents()).map(text => text.trim()).join(' | ');
+            throw new Error(`COSCO 자동완성에서 '${label}'을 찾지 못했습니다. 후보: ${candidates || '(없음)'}`, { cause: error });
+          }
           continue;
         }
         if (!await option.isVisible()) await field.click();
