@@ -1,0 +1,53 @@
+name: ONE 부산 → 함부르크
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 실행 모드
+        type: choice
+        options: [download-only, check-notion, full]
+        default: download-only
+  schedule:
+    - cron: '10 10 * * *'
+      timezone: Asia/Seoul
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-busan-hamburg
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.event_name == 'workflow_dispatch' || vars.ONE_HAMBURG_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium
+        if: inputs.mode != 'check-notion'
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Run ONE schedule
+        env:
+          MODE: ${{ inputs.mode || 'full' }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+        run: |
+          case "$MODE" in
+            check-notion) node one-hamburg-schedule.mjs --check-notion ;;
+            download-only) node one-hamburg-schedule.mjs --download-only ;;
+            full) node one-hamburg-schedule.mjs ;;
+            *) exit 2 ;;
+          esac
+      - name: Save downloaded schedule
+        if: inputs.mode == 'download-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-busan-hamburg
+          path: one-downloads/
+          if-no-files-found: error
