@@ -1,0 +1,59 @@
+name: OOCL 부산 → 그단스크 · 코페르
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 실행 모드
+        type: choice
+        options: [download-only, check-notion, full]
+        default: download-only
+  schedule:
+    - cron: '0 10 * * *'
+      timezone: Asia/Seoul
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oocl-busan-combined
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.event_name == 'workflow_dispatch' || vars.OOCL_SCHEDULE_ENABLED == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        destination: [gdansk, koper]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium
+        if: inputs.mode != 'check-notion'
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Run OOCL schedule
+        env:
+          OOCL_DESTINATION: ${{ matrix.destination }}
+          MODE: ${{ inputs.mode || 'full' }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+        run: |
+          case "$MODE" in
+            check-notion) node oocl-schedule.mjs --check-notion ;;
+            download-only) node oocl-schedule.mjs --download-only ;;
+            full) node oocl-schedule.mjs ;;
+            *) exit 2 ;;
+          esac
+      - name: Save downloaded schedule
+        if: inputs.mode == 'download-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: oocl-busan-${{ matrix.destination }}
+          path: oocl-downloads/
+          if-no-files-found: error
