@@ -1,4 +1,4 @@
-name: ONE 부산 → 함부르크
+name: ONE 부산 → 8개 도착지
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +21,11 @@ concurrency:
 jobs:
   collect:
     if: github.event_name == 'workflow_dispatch' || vars.ONE_HAMBURG_SCHEDULE_ENABLED == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        destination: [HAMBURG, ROTTERDAM, AUCKLAND, 'LE HAVRE', CALLAO, RODMAN, MADRID, BUENAVENTURA]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -35,19 +40,20 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run ONE schedule
         env:
+          ONE_DESTINATION: ${{ matrix.destination }}
           MODE: ${{ inputs.mode || 'full' }}
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
         run: |
           case "$MODE" in
-            check-notion) node one-hamburg-schedule.mjs --check-notion ;;
-            download-only) node one-hamburg-schedule.mjs --download-only ;;
-            full) node one-hamburg-schedule.mjs ;;
+            check-notion) node one-multiport-schedule.mjs --check-notion ;;
+            download-only) node one-multiport-schedule.mjs --download-only ;;
+            full) node one-multiport-schedule.mjs ;;
             *) exit 2 ;;
           esac
       - name: Save downloaded schedule
         if: inputs.mode == 'download-only'
         uses: actions/upload-artifact@v4
         with:
-          name: one-busan-hamburg
+          name: one-busan-${{ matrix.destination }}
           path: one-downloads/
           if-no-files-found: error

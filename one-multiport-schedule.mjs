@@ -13,7 +13,17 @@ const fileFormats = {
 const fileOnly = process.argv.includes('--download-only');
 const checkNotion = process.argv.includes('--check-notion');
 const origin = 'BUSAN';
-const destination = 'HAMBURG';
+const destination = process.env.ONE_DESTINATION || 'HAMBURG';
+const portLabels = {
+  HAMBURG: 'HAMBURG, HH, GERMANY (CY)',
+  ROTTERDAM: 'ROTTERDAM, NETHERLANDS (CY)',
+  AUCKLAND: 'AUCKLAND, NEW ZEALAND (CY)',
+  'LE HAVRE': 'LE HAVRE, SEINE-MARITIME, FRANCE (CY)',
+  CALLAO: 'CALLAO, PERU (CY)',
+  RODMAN: 'RODMAN, PANAMA (CY)',
+  MADRID: 'MADRID, SPAIN (CY)',
+  BUENAVENTURA: 'BUENAVENTURA, COLOMBIA (CY)',
+};
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date());
 const propertyTypes = {
   제목: 'title', 조회일: 'date', 선사: 'select',
@@ -53,12 +63,17 @@ async function downloadSchedule() {
 
     await page.locator('#tag-input-origin').fill('PUSAN');
     await page.getByRole('option', { name: 'PUSAN, REPUBLIC OF KOREA (CY)', exact: true }).click();
-    await page.locator('#tag-input-destination').fill('HAMBURG');
-    await page.getByRole('option', { name: 'HAMBURG, HH, GERMANY (CY)', exact: true }).click();
+    await page.locator('#tag-input-destination').fill(destination);
+    await page.getByRole('option', { name: portLabels[destination], exact: true }).click();
+
+    const period = page.getByRole('combobox', { name: 'Next', exact: true });
+    await period.click();
+    await page.getByRole('option', { name: '8 Weeks', exact: true }).click();
+    await period.filter({ hasText: /^\s*8 Weeks\s*$/ }).waitFor({ state: 'visible' });
 
     const search = page.getByRole('button', { name: 'Search', exact: true })
       .filter({ visible: true }).last();
-    console.log('ONE 조회: PUSAN CY → HAMBURG CY, 2 Weeks');
+    console.log(`ONE 조회: PUSAN CY → ${destination} CY, 8 Weeks`);
     await search.click();
     await page.getByText(/^Total\s+[1-9]\d*\s+results?$/i).waitFor({ state: 'visible', timeout: 60_000 });
     await page.getByRole('button', { name: 'Download', exact: true }).click();
@@ -77,11 +92,11 @@ async function downloadSchedule() {
     const signature = Buffer.from(fileFormats[extension].signature, 'hex');
     const html = bytes.toString('utf8');
     const htmlWorkbook = extension === 'xls' && /<table(?:\s|>)/i.test(html)
-      && /Pusan|Busan/i.test(html) && /Hamburg/i.test(html);
+      && /Pusan|Busan/i.test(html) && html.toUpperCase().includes(destination);
     if (!bytes.subarray(0, signature.length).equals(signature) && !htmlWorkbook) {
       throw new Error(`ONE 다운로드 내용이 .${extension} 형식과 일치하지 않습니다.`);
     }
-    return { bytes, extension, filename: `ONE_BUSAN_${destination}_${day}.${extension}` };
+    return { bytes, extension, filename: `ONE_BUSAN_${destination.replace(/ /g, '_')}_${day}.${extension}` };
   } finally {
     await browser.close();
   }
@@ -122,6 +137,7 @@ async function attachSchedule({ bytes, extension, filename }) {
 }
 
 async function main() {
+  if (!Object.hasOwn(portLabels, destination)) throw new Error(`ONE 도착지 설정 오류: ${destination}`);
   if (!fileOnly) {
     if (!token) throw new Error('GitHub Actions secret NOTION_TOKEN을 설정하세요.');
     const source = await notion(`/data_sources/${sourceId}`);
