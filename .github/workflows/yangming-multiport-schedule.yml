@@ -1,0 +1,59 @@
+name: YANG MING 부산 → 8개 도착지
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 실행 모드
+        type: choice
+        options: [download-only, check-notion, full]
+        default: download-only
+  schedule:
+    - cron: '20 10 * * *'
+      timezone: Asia/Seoul
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yangming-busan-hamburg
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.event_name == 'workflow_dispatch' || vars.YANGMING_SCHEDULE_ENABLED == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        destination: [HAMBURG, ROTTERDAM, GENOA, ASHDOD, USCHI, 'LE HAVRE', HUBUD, CZPRG]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium
+        if: inputs.mode != 'check-notion'
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2 exceljs@4.4.0
+          npx playwright install --with-deps chromium
+      - name: Run Yang Ming schedule
+        env:
+          YANGMING_DESTINATION: ${{ matrix.destination }}
+          MODE: ${{ inputs.mode || 'full' }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+        run: |
+          case "$MODE" in
+            check-notion) node yangming-multiport-schedule.mjs --check-notion ;;
+            download-only) node yangming-multiport-schedule.mjs --download-only ;;
+            full) node yangming-multiport-schedule.mjs ;;
+            *) exit 2 ;;
+          esac
+      - name: Save downloaded schedule
+        if: inputs.mode == 'download-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yangming-busan-${{ matrix.destination }}
+          path: yangming-downloads/
+          if-no-files-found: error
