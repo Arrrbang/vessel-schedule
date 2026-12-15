@@ -74,9 +74,23 @@ async function downloadSchedule() {
     await selectPort('#oriLocNm_0', 'BUSAN', /^\s*BUSAN\s*,\s*KOREA\s*,\s*REPUBLIC OF\s*$/i);
     await selectPort('#destLocNm_0', 'LOS ANGELES', /^\s*LOS ANGELES\s*,\s*CA\s*,\s*UNITED STATES\s*$/i);
 
-    const period = await page.locator('#year').inputValue() + '-' + await page.locator('#month').inputValue();
-    console.log(`SM LINE 조회 기준월: ${period}`);
+    await page.locator('label[for="typeL"]').click();
+    const start = page.locator('#frmDt');
+    const end = page.locator('#toDt');
+    const endDate = new Date(`${day}T00:00:00Z`);
+    endDate.setUTCDate(endDate.getUTCDate() + 30);
+    const through = endDate.toISOString().slice(0, 10);
+    await start.fill(day);
+    await start.press('Tab');
+    await end.fill(through);
+    await end.press('Tab');
+    if (await start.inputValue() !== day || await end.inputValue() !== through) {
+      throw new Error('SM LINE List 조회 기간을 설정하지 못했습니다.');
+    }
+    console.log(`SM LINE List 조회 기간: ${day} ~ ${through}`);
     await page.getByRole('button', { name: '조회', exact: true }).click();
+    await page.getByRole('grid', { name: /Cargo Closing Time.*Departure Date.*Vessel/i }).first()
+      .waitFor({ state: 'visible', timeout: 60_000 });
     const exportButton = page.getByRole('button', { name: '다운로드', exact: true });
     await exportButton.waitFor({ state: 'visible', timeout: 60_000 });
     const [download] = await Promise.all([
@@ -91,7 +105,7 @@ async function downloadSchedule() {
     const htmlWorkbook = extension === 'xls' &&
       /<table(?:\s|>)/i.test(bytes.toString('utf8')) &&
       /<tr(?:\s|>)/i.test(bytes.toString('utf8')) &&
-      /BUSAN/i.test(bytes.toString('utf8')) && /LOS ANGELES/i.test(bytes.toString('utf8'));
+      /BUSAN/i.test(bytes.toString('utf8')) && /LOS ANGELES|LONG BEACH/i.test(bytes.toString('utf8'));
     if (!bytes.subarray(0, signature.length).equals(signature) && !htmlWorkbook) {
       throw new Error(`다운로드된 파일의 내용이 .${extension} 형식과 일치하지 않습니다.`);
     }
