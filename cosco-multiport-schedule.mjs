@@ -45,6 +45,45 @@ async function notion(path, method = 'GET', data) {
   return result;
 }
 
+async function makeDirectPdf(browser, rows) {
+  const schedules = await rows.evaluateAll(elements => elements.map(row =>
+    Array.from(row.cells, cell => cell.innerText.trim()),
+  ));
+  if (!schedules.length || schedules.some(cells => cells.length !== 8)) {
+    throw new Error('COSCO 직항 결과표의 열을 확인할 수 없습니다.');
+  }
+
+  const report = await browser.newPage();
+  try {
+    await report.setContent(`<!doctype html><html lang="en"><meta charset="utf-8">
+      <style>
+        body { font: 11px Arial, sans-serif; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #a8b2bf; padding: 6px; vertical-align: top; white-space: pre-line; }
+        th { background: #eaf1f8; }
+        tr { break-inside: avoid; }
+      </style>
+      <h1>COSCO | BUSAN → KOPER | DIRECT</h1>
+      <p>Source: COSCO Sailing Schedules · Three Months · ${day}</p>
+      <table><thead><tr><th>Cargo Nature</th><th>Cut Off</th><th>Vessel/Service/Voyage</th>
+      <th>Voyage Info</th><th>Available</th><th>OB Haulage</th><th>IB Haulage</th>
+      </tr></thead><tbody></tbody></table></html>`);
+    await report.evaluate(schedules => {
+      const body = document.querySelector('tbody');
+      for (const schedule of schedules) {
+        const row = body.insertRow();
+        for (const value of schedule.slice(0, 7)) row.insertCell().textContent = value;
+      }
+    }, schedules);
+    return await report.pdf({
+      format: 'A4', landscape: true, printBackground: true,
+      margin: { top: '12mm', bottom: '12mm', left: '12mm', right: '12mm' },
+    });
+  } finally {
+    await report.close();
+  }
+}
+
 async function downloadSchedule() {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
@@ -137,11 +176,13 @@ async function downloadSchedule() {
       await directRows.first().waitFor({ state: 'visible' });
       const transshipmentRows = page.getByRole('row').filter({ hasText: /Transit\s*\d+\s*Days?\s*\d+\s*T\/S/i });
       await transshipmentRows.first().waitFor({ state: 'hidden' });
-      console.log(`COSCO Transportation path: Direct (${await directRows.count()}건)`);
-    } else {
-      await transportationPath.locator('.filterCascad').filter({ hasText: /^\s*All\s*$/i }).waitFor({ state: 'visible' });
-      console.log('COSCO Transportation path: All');
+      const bytes = await makeDirectPdf(browser, directRows.filter({ visible: true }));
+      console.log(`COSCO Direct 결과 PDF 생성 (${await directRows.count()}건)`);
+      return { bytes, extension: 'pdf', filename: `COSCO_${origin}_${destination}_DIRECT_${day}.pdf` };
     }
+
+    await transportationPath.locator('.filterCascad').filter({ hasText: /^\s*All\s*$/i }).waitFor({ state: 'visible' });
+    console.log('COSCO Transportation path: All');
 
     const exportButton = page.locator(process.env.COSCO_EXPORT_BUTTON || '.ivu-icon-ios-download-outline');
     await exportButton.waitFor({ state: 'visible', timeout: 45_000 });
@@ -157,7 +198,7 @@ async function downloadSchedule() {
     if (!bytes.subarray(0, signature.length / 2).equals(Buffer.from(signature, 'hex'))) {
       throw new Error(`다운로드된 파일의 내용이 .${extension} 형식과 일치하지 않습니다.`);
     }
-    const filename = `COSCO_${origin}_${destination}${route.direct ? '_DIRECT' : ''}_${day}.${extension}`;
+    const filename = `COSCO_${origin}_${destination}_${day}.${extension}`;
     return { bytes, extension, filename };
   } catch (error) {
     if (page && !page.isClosed()) {
@@ -218,7 +259,7 @@ async function main() {
     if (checkNotion) return;
   }
   const schedule = await downloadSchedule();
-  console.log(`COSCO 원본 다운로드 확인: .${schedule.extension}, ${schedule.bytes.length} bytes`);
+  console.log(`COSCO 파일 확인: ${schedule.filename}, ${schedule.bytes.length} bytes`);
   if (fileOnly) {
     await mkdir('cosco-downloads', { recursive: true });
     await writeFile(`cosco-downloads/${schedule.filename}`, schedule.bytes);
