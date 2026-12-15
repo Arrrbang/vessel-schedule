@@ -40,11 +40,29 @@ async function notion(path, method = 'GET', data) {
 async function downloadSchedule() {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
+  let page;
+  const requestErrors = new Set();
+  const scriptErrors = new Set();
   try {
-    const page = await browser.newPage({ acceptDownloads: true, timezoneId: 'Asia/Seoul' });
+    page = await browser.newPage({ acceptDownloads: true, timezoneId: 'Asia/Seoul' });
+    const endpoint = value => {
+      const url = new URL(value);
+      return `${url.hostname}${url.pathname}`;
+    };
+    page.on('response', response => {
+      if (response.status() >= 400) requestErrors.add(`HTTP ${response.status()} ${endpoint(response.url())}`);
+    });
+    page.on('requestfailed', request => {
+      requestErrors.add(`${request.failure()?.errorText ?? 'FAILED'} ${endpoint(request.url())}`);
+    });
+    page.on('pageerror', error => scriptErrors.add(error.message.slice(0, 250)));
     page.setDefaultTimeout(30_000);
-    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.locator('input[name="origin"]').fill('Busan');
+    const response = await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    console.log(`OOCL 초기 페이지 HTTP: ${response?.status() ?? '응답 없음'}`);
+    if (response && !response.ok()) throw new Error(`OOCL 초기 페이지 HTTP ${response.status()}`);
+    const searchOrigin = page.locator('input[name="origin"]:visible');
+    await searchOrigin.waitFor({ state: 'visible', timeout: 60_000 });
+    await searchOrigin.fill('Busan');
     await page.getByRole('option', { name: 'Busan, South Korea CY/Door', exact: true }).click();
 
     const port = city === 'Gdansk'
@@ -74,6 +92,16 @@ async function downloadSchedule() {
       throw new Error(`OOCL 다운로드 내용이 .${extension} 형식과 일치하지 않습니다.`);
     }
     return { bytes, extension, filename: `OOCL_BUSAN_${destination}_${day}.${extension}` };
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      console.error(`OOCL 페이지 제목: ${await page.title().catch(() => '(확인 불가)')}`);
+      console.error(`OOCL 최종 주소: ${page.url().split('?')[0]}`);
+      const body = await page.locator('body').innerText({ timeout: 3_000 }).catch(() => '');
+      console.error(`OOCL 화면 문구: ${body.replace(/\s+/g, ' ').trim().slice(0, 600) || '(없음)'}`);
+      console.error(`OOCL 요청 오류: ${[...requestErrors].slice(0, 8).join(' | ') || '(없음)'}`);
+      console.error(`OOCL 페이지 오류: ${[...scriptErrors].slice(0, 4).join(' | ') || '(없음)'}`);
+    }
+    throw error;
   } finally {
     await browser.close();
   }
