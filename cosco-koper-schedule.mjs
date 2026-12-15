@@ -107,9 +107,10 @@ async function downloadSchedule() {
     await city(from, 'Busan', 'Busan, ,Busan,South Korea', 'COSCO_ORIGIN_OPTION');
     console.log('COSCO 코페르 자동완성 선택');
     await city(input('COSCO_DESTINATION_INPUT', /Place of Destination|Destination City|Arrival City|^To$/i), 'Koper', 'Koper, , ,Slovenia', 'COSCO_DESTINATION_OPTION');
-    await page.getByText('Four Weeks', { exact: true }).click();
-    await page.getByText('Three Months', { exact: true }).click();
-    await page.getByText('Three Months', { exact: true }).waitFor({ state: 'visible' });
+    const currentPeriod = page.locator('.ivu-select-selected-value:visible');
+    await currentPeriod.filter({ hasText: /^\s*Four Weeks\s*$/ }).click();
+    await page.locator('li.ivu-select-item:visible').filter({ hasText: /^\s*Three Months\s*$/ }).click();
+    await currentPeriod.filter({ hasText: /^\s*Three Months\s*$/ }).waitFor({ state: 'visible' });
     console.log('COSCO 조회 기간: Three Months');
 
     const search = process.env.COSCO_SEARCH_BUTTON
