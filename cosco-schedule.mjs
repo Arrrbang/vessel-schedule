@@ -3,6 +3,14 @@ import { readFile } from 'node:fs/promises';
 const sourceId = '4370b101-91ce-8061-a24f-000bbcc2ec70';
 const searchUrl = 'https://elines.coscoshipping.com/ebusiness/sailingSchedule/searchByCity';
 const token = process.env.NOTION_TOKEN;
+const fileFormats = {
+  pdf: { signature: '255044462d', contentType: 'application/pdf' },
+  xlsx: {
+    signature: '504b0304',
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  },
+  xls: { signature: 'd0cf11e0a1b11ae1', contentType: 'application/vnd.ms-excel' },
+};
 const fileOnly = process.argv.includes('--download-only');
 const checkNotion = process.argv.includes('--check-notion');
 const origin = 'BUSAN';
@@ -111,12 +119,12 @@ async function downloadSchedule() {
       page.waitForEvent('download', { timeout: 45_000 }),
       exportButton.click(),
     ]);
-    const extension = download.suggestedFilename().match(/\.(xlsx|xls)$/i)?.[1].toLowerCase();
-    if (!extension) throw new Error('COSCO가 .xlsx 또는 .xls 파일을 반환하지 않았습니다.');
+    const extension = download.suggestedFilename().match(/\.(pdf|xlsx|xls)$/i)?.[1].toLowerCase();
+    if (!extension) throw new Error('COSCO가 .pdf, .xlsx 또는 .xls 파일을 반환하지 않았습니다.');
     const bytes = await readFile(await download.path());
-    const signature = extension === 'xlsx' ? '504b0304' : 'd0cf11e0a1b11ae1';
+    const { signature } = fileFormats[extension];
     if (!bytes.subarray(0, signature.length / 2).equals(Buffer.from(signature, 'hex'))) {
-      throw new Error('다운로드된 파일의 형식이 Excel과 일치하지 않습니다.');
+      throw new Error(`다운로드된 파일의 내용이 .${extension} 형식과 일치하지 않습니다.`);
     }
     return { bytes, extension };
   } catch (error) {
@@ -141,9 +149,7 @@ async function attachSchedule({ bytes, extension }) {
   if (existing.results.length > 1 || existing.has_more) throw new Error('같은 제목의 노션 행이 두 개 이상입니다.');
   if (bytes.length > 20 * 1024 * 1024) throw new Error('파일이 Notion 단일 업로드 한도를 초과합니다.');
   const filename = `COSCO_${origin}_${destination}_${day}.${extension}`;
-  const contentType = extension === 'xlsx'
-    ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    : 'application/vnd.ms-excel';
+  const { contentType } = fileFormats[extension];
 
   const upload = await notion('/file_uploads', 'POST', { filename, content_type: contentType });
   const form = new FormData();
@@ -180,7 +186,7 @@ async function main() {
     if (checkNotion) return;
   }
   const schedule = await downloadSchedule();
-  console.log(`COSCO Excel 다운로드 확인: .${schedule.extension}, ${schedule.bytes.length} bytes`);
+  console.log(`COSCO 원본 다운로드 확인: .${schedule.extension}, ${schedule.bytes.length} bytes`);
   if (!fileOnly) await attachSchedule(schedule);
 }
 
