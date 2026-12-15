@@ -1,4 +1,4 @@
-name: SM LINE 부산 → 로스앤젤레스
+name: SM LINE 부산 → LA · 시카고
 on:
   workflow_dispatch:
     inputs:
@@ -15,12 +15,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: smline-busan-los-angeles
+  group: smline-busan-combined
   cancel-in-progress: false
 
 jobs:
   collect:
-    if: github.event_name == 'workflow_dispatch' || vars.SMLINE_LOS_ANGELES_SCHEDULE_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' || vars.SMLINE_SCHEDULE_ENABLED == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        destination: [los-angeles, chicago]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -35,19 +40,20 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run SM LINE schedule
         env:
+          SMLINE_DESTINATION: ${{ matrix.destination }}
           MODE: ${{ inputs.mode || 'full' }}
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
         run: |
           case "$MODE" in
-            check-notion) node smline-los-angeles-schedule.mjs --check-notion ;;
-            download-only) node smline-los-angeles-schedule.mjs --download-only ;;
-            full) node smline-los-angeles-schedule.mjs ;;
+            check-notion) node smline-schedule.mjs --check-notion ;;
+            download-only) node smline-schedule.mjs --download-only ;;
+            full) node smline-schedule.mjs ;;
             *) exit 2 ;;
           esac
       - name: Save downloaded schedule
         if: inputs.mode == 'download-only'
         uses: actions/upload-artifact@v4
         with:
-          name: smline-busan-los-angeles
+          name: smline-busan-${{ matrix.destination }}
           path: smline-downloads/
           if-no-files-found: error

@@ -14,7 +14,12 @@ const fileFormats = {
 const fileOnly = process.argv.includes('--download-only');
 const checkNotion = process.argv.includes('--check-notion');
 const origin = 'BUSAN';
-const destination = 'LOS ANGELES';
+const destinations = {
+  'los-angeles': { name: 'LOS ANGELES', state: 'CA' },
+  chicago: { name: 'CHICAGO', state: 'IL' },
+};
+const port = destinations[process.env.SMLINE_DESTINATION];
+const destination = port?.name;
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date());
 const propertyTypes = {
   제목: 'title', 조회일: 'date', 선사: 'select',
@@ -72,7 +77,8 @@ async function downloadSchedule() {
       console.log(`SM LINE 자동완성 선택 완료: ${query}`);
     };
     await selectPort('#oriLocNm_0', 'BUSAN', /^\s*BUSAN\s*,\s*KOREA\s*,\s*REPUBLIC OF\s*$/i);
-    await selectPort('#destLocNm_0', 'LOS ANGELES', /^\s*LOS ANGELES\s*,\s*CA\s*,\s*UNITED STATES\s*$/i);
+    const portLabel = new RegExp(String.raw`^\s*${destination}\s*,\s*${port.state}\s*,\s*UNITED STATES\s*$`, 'i');
+    await selectPort('#destLocNm_0', destination, portLabel);
 
     await page.locator('label[for="typeL"]').click();
     const start = page.locator('#frmDt');
@@ -105,11 +111,11 @@ async function downloadSchedule() {
     const htmlWorkbook = extension === 'xls' &&
       /<table(?:\s|>)/i.test(bytes.toString('utf8')) &&
       /<tr(?:\s|>)/i.test(bytes.toString('utf8')) &&
-      /BUSAN/i.test(bytes.toString('utf8')) && /LOS ANGELES|LONG BEACH/i.test(bytes.toString('utf8'));
+      /BUSAN/i.test(bytes.toString('utf8')) && /Cargo Closing Time|Discharging Port/i.test(bytes.toString('utf8'));
     if (!bytes.subarray(0, signature.length).equals(signature) && !htmlWorkbook) {
       throw new Error(`다운로드된 파일의 내용이 .${extension} 형식과 일치하지 않습니다.`);
     }
-    const filename = `SM_LINE_BUSAN_LOS_ANGELES_${day}.${extension}`;
+    const filename = `SM_LINE_BUSAN_${destination.replace(/ /g, '_')}_${day}.${extension}`;
     return { bytes, extension, filename };
   } finally {
     await browser.close();
@@ -151,6 +157,7 @@ async function attachSchedule({ bytes, extension, filename }) {
 }
 
 async function main() {
+  if (!checkNotion && !port) throw new Error('SMLINE_DESTINATION을 확인하세요.');
   if (!fileOnly) {
     if (!token) throw new Error('GitHub Actions secret NOTION_TOKEN을 설정하세요.');
     const source = await notion(`/data_sources/${sourceId}`);
