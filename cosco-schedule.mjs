@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 const sourceId = '4370b101-91ce-8061-a24f-000bbcc2ec70';
-const resultUrl = 'https://elines.coscoshipping.com/ebusiness/sailingSchedule/searchByCity/resultByCity';
+const searchUrl = 'https://elines.coscoshipping.com/ebusiness/sailingSchedule/searchByCity';
 const token = process.env.NOTION_TOKEN;
 const fileOnly = process.argv.includes('--download-only');
 const checkNotion = process.argv.includes('--check-notion');
@@ -37,15 +37,27 @@ async function downloadSchedule() {
     const input = (setting, placeholderPattern) => process.env[setting]
       ? page.locator(process.env[setting])
       : page.getByPlaceholder(placeholderPattern);
-    const city = async (field, name, setting) => {
-      await field.fill(name);
+    const city = async (field, name, optionText, setting) => {
       const option = process.env[setting]
         ? page.locator(process.env[setting])
-        : page.getByRole('option').filter({ hasText: new RegExp(name, 'i') });
+        : page.getByText(optionText, { exact: true });
+
+      await field.click();
+      await field.fill(optionText);
+      try {
+        await option.waitFor({ state: 'attached', timeout: 5_000 });
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+        // COSCO may return suggestions only for the short city name.
+        await field.fill(name);
+        await option.waitFor({ state: 'attached' });
+      }
+
+      if (!await option.isVisible()) await field.click();
       await option.click();
     };
     const reject = page.getByRole('button', { name: 'Reject All', exact: true });
-    await page.goto(process.env.COSCO_URL || resultUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(process.env.COSCO_URL || searchUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 });
     if (await reject.count() && await reject.first().isVisible()) {
       await reject.first().click();
       if (await reject.count() && await reject.first().isVisible()) await reject.first().click();
@@ -56,20 +68,18 @@ async function downloadSchedule() {
     try {
       await from.or(busy).first().waitFor({ state: 'visible' });
     } catch (error) {
-      throw new Error('COSCO 검색 입력창을 찾지 못했습니다. 결과 URL에서 검색창이 열리는지 확인하고 COSCO_URL 또는 COSCO_ORIGIN_INPUT을 설정하세요.', { cause: error });
+      throw new Error('COSCO 검색 입력창을 찾지 못했습니다. 검색 화면 URL을 확인하고 COSCO_URL 또는 COSCO_ORIGIN_INPUT을 설정하세요.', { cause: error });
     }
     if (await busy.isVisible()) throw new Error('COSCO 응답: The website is busy now, please try later.');
 
-    await city(from, origin, 'COSCO_ORIGIN_OPTION');
-    await city(input('COSCO_DESTINATION_INPUT', /Place of Destination|Destination City|Arrival City|^To$/i), destination, 'COSCO_DESTINATION_OPTION');
+    await city(from, 'Busan', 'Busan, ,Busan,South Korea', 'COSCO_ORIGIN_OPTION');
+    await city(input('COSCO_DESTINATION_INPUT', /Place of Destination|Destination City|Arrival City|^To$/i), 'Hamburg', 'Hamburg, ,Hamburg,Germany', 'COSCO_DESTINATION_OPTION');
     const search = process.env.COSCO_SEARCH_BUTTON
       ? page.locator(process.env.COSCO_SEARCH_BUTTON)
       : page.getByRole('button', { name: /^(Search|Query)$/i });
     await search.click();
-    const exportButton = process.env.COSCO_EXPORT_BUTTON
-      ? page.locator(process.env.COSCO_EXPORT_BUTTON)
-      : page.getByRole('button', { name: /^(Download( Excel)?|Export( to Excel)?|Excel)$/i })
-        .or(page.getByRole('link', { name: /^(Download( Excel)?|Export( to Excel)?|Excel)$/i }));
+    await page.getByText(/Shortest Transit Time:/i).waitFor({ state: 'visible', timeout: 45_000 });
+    const exportButton = page.locator(process.env.COSCO_EXPORT_BUTTON || '.ivu-icon-ios-download-outline');
     await exportButton.waitFor({ state: 'visible', timeout: 45_000 });
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 45_000 }),
