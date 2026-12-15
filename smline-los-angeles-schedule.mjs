@@ -42,11 +42,37 @@ async function downloadSchedule() {
   try {
     const page = await browser.newPage({ acceptDownloads: true, timezoneId: 'Asia/Seoul' });
     page.setDefaultTimeout(30_000);
-    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.locator('#oriLocNm_0').pressSequentially('BUSAN');
-    await page.getByRole('menuitem', { name: 'BUSAN, KOREA, REPUBLIC OF', exact: true }).click();
-    await page.locator('#destLocNm_0').pressSequentially('LOS ANGELES');
-    await page.getByRole('menuitem', { name: 'LOS ANGELES,CA, UNITED STATES', exact: true }).click();
+    const failedRequests = new Set();
+    page.on('response', response => {
+      const url = new URL(response.url());
+      if (url.origin === new URL(searchUrl).origin && response.status() >= 400) {
+        failedRequests.add(`${response.status()} ${url.pathname}`);
+      }
+    });
+    await page.goto(searchUrl, { waitUntil: 'load', timeout: 60_000 });
+    await page.waitForFunction(() => /^\d{4}$/.test(document.querySelector('#year')?.value ?? ''));
+
+    const selectPort = async (selector, query, label) => {
+      const field = page.locator(selector);
+      const option = page.getByRole('menuitem', { name: label })
+        .or(page.locator('.ui-autocomplete .ui-menu-item').filter({ hasText: label }))
+        .filter({ visible: true }).first();
+      await field.click();
+      await field.fill('');
+      await field.pressSequentially(query, { delay: 90 });
+      try {
+        await option.click({ timeout: 20_000 });
+      } catch (error) {
+        const candidates = await page.locator('.ui-autocomplete .ui-menu-item').allTextContents();
+        console.error(`SM LINE 자동완성 입력값: ${await field.inputValue()}`);
+        console.error(`SM LINE 자동완성 후보: ${candidates.slice(0, 12).map(value => value.trim()).join(' | ') || '(없음)'}`);
+        if (failedRequests.size) console.error(`SM LINE HTTP 응답: ${[...failedRequests].slice(0, 8).join(' | ')}`);
+        throw new Error(`SM LINE 자동완성 선택 실패: ${query}`, { cause: error });
+      }
+      console.log(`SM LINE 자동완성 선택 완료: ${query}`);
+    };
+    await selectPort('#oriLocNm_0', 'BUSAN', /^\s*BUSAN\s*,\s*KOREA\s*,\s*REPUBLIC OF\s*$/i);
+    await selectPort('#destLocNm_0', 'LOS ANGELES', /^\s*LOS ANGELES\s*,\s*CA\s*,\s*UNITED STATES\s*$/i);
 
     const period = await page.locator('#year').inputValue() + '-' + await page.locator('#month').inputValue();
     console.log(`SM LINE 조회 기준월: ${period}`);
