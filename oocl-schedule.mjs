@@ -13,8 +13,13 @@ const fileFormats = {
 const fileOnly = process.argv.includes('--download-only');
 const checkNotion = process.argv.includes('--check-notion');
 const origin = 'BUSAN';
-const destinations = { gdansk: 'Gdansk', koper: 'Koper' };
-const city = destinations[process.env.OOCL_DESTINATION];
+const destinations = {
+  gdansk: { city: 'Gdansk', query: 'Gdan', label: 'Gdansk, Pomorskie, Poland CY/Door' },
+  koper: { city: 'Koper', query: 'Koper', label: 'Koper, Slovenia CY/Door' },
+  hamburg: { city: 'Hamburg', query: 'Hamburg', label: /^Hamburg,(?:\s*Hamburg,)?\s*Germany CY\/Door$/i },
+};
+const port = destinations[process.env.OOCL_DESTINATION];
+const city = port?.city;
 const destination = city?.toUpperCase();
 const portCodes = {
   'HAMBURG': 'DEHAM',
@@ -87,12 +92,9 @@ async function downloadSchedule() {
     await searchOrigin.fill('Busan');
     await page.getByRole('option', { name: 'Busan, South Korea CY/Door', exact: true }).click();
 
-    const port = city === 'Gdansk'
-      ? { query: 'Gdan', label: 'Gdansk, Pomorskie, Poland CY/Door' }
-      : { query: 'Koper', label: 'Koper, Slovenia CY/Door' };
     await page.locator('input[name="destination"]').fill(port.query);
     await page.getByRole('option', { name: port.label, exact: true }).click();
-    console.log(`OOCL 조회: Busan → ${port.label}`);
+    console.log(`OOCL 조회: Busan → ${city}`);
     await page.getByRole('button', { name: 'Search', exact: true }).click();
 
     await page.getByText(city, { exact: true }).first().waitFor({ state: 'visible', timeout: 60_000 });
