@@ -16,6 +16,8 @@ const origin = 'BUSAN';
 const destinations = {
   gdansk: { city: 'Gdansk', query: 'Gdan', label: 'Gdansk, Pomorskie, Poland CY/Door' },
   koper: { city: 'Koper', query: 'Koper', label: 'Koper, Slovenia CY/Door' },
+  southampton: { city: 'Southampton', query: 'Southampton', label: /^Southampton,(?:[^,]+,)*\s*(?:United Kingdom|UK|Great Britain)\s+CY\/Door$/i },
+  budapest: { city: 'Budapest', query: 'Budapest', label: /^Budapest,(?:[^,]+,)*\s*Hungary\s+CY\/Door$/i },
   hamburg: { city: 'Hamburg', query: 'Hamburg', label: /^Hamburg,(?:\s*Hamburg,)?\s*Germany CY\/Door$/i },
 };
 const port = destinations[process.env.OOCL_DESTINATION];

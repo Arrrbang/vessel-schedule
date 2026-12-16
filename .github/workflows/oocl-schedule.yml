@@ -1,4 +1,4 @@
-name: OOCL 부산 → 그단스크 · 코페르 · 함부르크
+name: OOCL 부산 → 그단스크 · 코페르 · 사우샘프턴 · 부다페스트 · 함부르크
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        destination: [gdansk, koper, hamburg]
+        destination: [gdansk, koper, southampton, budapest, hamburg]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
