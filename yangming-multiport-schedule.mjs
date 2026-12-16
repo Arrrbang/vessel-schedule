@@ -11,7 +11,6 @@ const routes = {
   HAMBURG: { query: 'HAMBURG', code: 'DEHAM', name: 'HAMBURG' },
   ROTTERDAM: { query: 'ROTTERDAM', code: 'NLRTM', name: 'ROTTERDAM' },
   GENOA: { query: 'GENOA', code: 'ITGOA', name: 'GENOA' },
-  ASHDOD: { query: 'ASHDOD', code: 'ILASH', name: 'ASHDOD' },
   USCHI: { query: 'USCHI', code: 'USCHI', name: 'CHICAGO' },
   'LE HAVRE': { query: 'LE HAVRE', code: 'FRLEH', name: 'LE HAVRE' },
   HUBUD: { query: 'HUBUD', code: 'HUBUD', name: 'BUDAPEST', door: true },
@@ -19,10 +18,32 @@ const routes = {
 };
 const route = routes[process.env.YANGMING_DESTINATION];
 const destination = route?.name;
+const portCodes = {
+  'HAMBURG': 'DEHAM',
+  'KOPER': 'SIKOP',
+  'ALEXANDRIA': 'EGALE',
+  'LOS ANGELES': 'USLGB',
+  'CHICAGO': 'USCHI(VIA LA)',
+  'OSTRAVA': 'CZOSR',
+  'SYDNEY': 'AUSYD',
+  'PRAHA': 'CZPRG',
+  'SOUTHAMPTON': 'GBSOU',
+  'ROTTERDAM': 'NLRTM',
+  'BUDAPEST': 'HUBUD',
+  'GDANSK': 'PLGDN',
+  'AUCKLAND': 'NZAKL',
+  'LE HAVRE': 'FRLEH',
+  'CALLAO': 'PECLL',
+  'RODMAN': 'PAROM',
+  'MADRID': 'ESMAD',
+  'BUENAVENTURA': 'COBUN',
+  'GENOA': 'ITGOA',
+  'JEDDAH': 'SAJED',
+};
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date());
 const propertyTypes = {
   제목: 'title', 조회일: 'date', 선사: 'select',
-  출발항: 'select', 도착항: 'select', '파일과 미디어': 'files',
+  출발항: 'select', POE: 'select', '파일과 미디어': 'files',
 };
 
 async function notion(path, method = 'GET', data) {
@@ -143,12 +164,13 @@ async function attachSchedule({ bytes, filename }) {
   const sent = await notion(`/file_uploads/${upload.id}/send`, 'POST', form);
   if (sent.status !== 'uploaded') throw new Error(`Notion 파일 상태: ${sent.status}`);
 
+  if (!portCodes[destination]) throw new Error(`POE 코드 미등록: ${destination}`);
   const properties = {
     제목: { title: [{ text: { content: title } }] },
     조회일: { date: { start: day } },
     선사: { select: { name: 'YANG MING' } },
     출발항: { select: { name: origin } },
-    도착항: { select: { name: destination } },
+    POE: { select: { name: portCodes[destination] } },
     '파일과 미디어': { files: [{ name: filename, type: 'file_upload', file_upload: { id: upload.id } }] },
   };
   const row = existing.results[0];
