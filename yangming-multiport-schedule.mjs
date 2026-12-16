@@ -10,6 +10,7 @@ const origin = 'BUSAN';
 const routes = {
   HAMBURG: { query: 'HAMBURG', code: 'DEHAM', name: 'HAMBURG' },
   ROTTERDAM: { query: 'ROTTERDAM', code: 'NLRTM', name: 'ROTTERDAM' },
+  KOPER: { query: 'SIKOP', code: 'SIKOP', name: 'KOPER' },
   GENOA: { query: 'GENOA', code: 'ITGOA', name: 'GENOA' },
   USCHI: { query: 'USCHI', code: 'USCHI', name: 'CHICAGO' },
   'LE HAVRE': { query: 'LE HAVRE', code: 'FRLEH', name: 'LE HAVRE' },
